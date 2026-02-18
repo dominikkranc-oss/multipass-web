@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>MultiPASS - Panel Pracodawcy</title>
+  <style>
+    body{font-family:Arial, sans-serif; background:#eef2f7; margin:0;}
+    header{background:#0b5cff; color:#fff; padding:18px 24px; font-weight:700;}
+    .wrap{max-width:980px; margin:0 auto; padding:24px;}
+    .card{background:#fff; border-radius:14px; padding:18px; box-shadow:0 6px 18px rgba(0,0,0,.08); margin-bottom:16px;}
+    input,button{padding:12px; border-radius:10px; border:1px solid #d8dde6; font-size:14px;}
+    button{background:#0b5cff; color:#fff; border:none; cursor:pointer;}
+    button.secondary{background:#1f2937;}
+    button.good{background:#16a34a;}
+    .row{display:flex; gap:10px; flex-wrap:wrap;}
+    .muted{color:#6b7280}
+    table{width:100%; border-collapse:collapse;}
+    th,td{padding:10px; border-bottom:1px solid #e5e7eb; text-align:left; font-size:14px;}
+    .pill{display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; background:#eef2ff;}
+    .pill.pending{background:#fff7ed;}
+    .pill.active{background:#ecfdf5;}
+    .pill.bad{background:#fef2f2;}
+    .small{font-size:12px}
+    .right{margin-left:auto}
+  </style>
+</head>
+<body>
+  <header>MultiPASS - Panel Pracodawcy (demo online)</header>
+  <div class="wrap">
+
+    <div class="card" id="loginCard">
+      <h2>Logowanie pracodawcy</h2>
+      <p class="muted">Najpierw utwórz pracodawcę lub zaloguj się danymi.</p>
+      <div class="row">
+        <input id="apiUrl" style="flex:1" placeholder="Adres backendu (np. https://twoj-backend.onrender.com)" />
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input id="nip" placeholder="NIP" />
+        <input id="password" placeholder="Hasło" type="password"/>
+        <button onclick="loginEmployer()">Zaloguj</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input id="name" placeholder="Nazwa firmy (rejestracja)" style="flex:1"/>
+        <button class="secondary" onclick="registerEmployer()">Utwórz konto pracodawcy</button>
+      </div>
+      <p class="small muted" id="loginMsg" style="margin-top:10px"></p>
+    </div>
+
+    <div class="card" id="dashCard" style="display:none">
+      <div class="row">
+        <h2 style="margin:0">Dashboard</h2>
+        <button class="secondary right" onclick="logout()">Wyloguj</button>
+      </div>
+      <p class="muted">Lista pracowników (PENDING wymaga zatwierdzenia w 7 dni).</p>
+      <div class="row" style="margin:10px 0">
+        <button onclick="loadEmployees()">Odśwież listę</button>
+        <button class="secondary" onclick="toggleSubscription()">Włącz/wyłącz abonament (demo)</button>
+      </div>
+
+      <div class="card" style="background:#f8fafc">
+        <h3 style="margin-top:0">Wskazówka testowa</h3>
+        <ol class="small muted">
+          <li>Pracownik rejestruje się w aplikacji mobilnej (NIP firmy + PIN).</li>
+          <li>Tutaj zatwierdzasz pracownika.</li>
+          <li>Pracownik uzupełnia daty badań i BHP.</li>
+          <li>Kontroler sprawdza dostęp przez numer / QR.</li>
+        </ol>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Pracownik</th><th>MultiPASS</th><th>Status</th><th>Badania</th><th>BHP</th><th>Szkol. budowy</th><th>Akcja</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <p class="small muted" id="dashMsg" style="margin-top:10px"></p>
+    </div>
+
+  </div>
+
+<script>
+let token = localStorage.getItem("mp_token") || "";
+let api = localStorage.getItem("mp_api") || "";
+
+function $(id){ return document.getElementById(id); }
+function setMsg(id, t){ $(id).textContent = t; }
+
+function init(){
+  $("apiUrl").value = api;
+  if(token && api){
+    $("loginCard").style.display="none";
+    $("dashCard").style.display="block";
+    loadEmployees();
+  }
+}
+async function registerEmployer(){
+  api = $("apiUrl").value.trim();
+  localStorage.setItem("mp_api", api);
+  const name = $("name").value.trim();
+  const nip = $("nip").value.trim();
+  const password = $("password").value.trim();
+  if(!api || !name || !nip || !password) return setMsg("loginMsg","Uzupełnij: backend, nazwa, NIP, hasło.");
+  try{
+    const r = await fetch(api + "/auth/employer/register",{
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({name, nip, password})
+    });
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.error || "Błąd");
+    token = data.token; localStorage.setItem("mp_token", token);
+    setMsg("loginMsg","Konto utworzone. Zalogowano.");
+    $("loginCard").style.display="none"; $("dashCard").style.display="block";
+    loadEmployees();
+  }catch(e){ setMsg("loginMsg", e.message); }
+}
+async function loginEmployer(){
+  api = $("apiUrl").value.trim();
+  localStorage.setItem("mp_api", api);
+  const nip = $("nip").value.trim();
+  const password = $("password").value.trim();
+  if(!api || !nip || !password) return setMsg("loginMsg","Uzupełnij: backend, NIP, hasło.");
+  try{
+    const r = await fetch(api + "/auth/employer/login",{
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({nip, password})
+    });
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.error || "Błąd");
+    token = data.token; localStorage.setItem("mp_token", token);
+    $("loginCard").style.display="none"; $("dashCard").style.display="block";
+    loadEmployees();
+  }catch(e){ setMsg("loginMsg", e.message); }
+}
+function logout(){
+  localStorage.removeItem("mp_token"); token=""; 
+  $("dashCard").style.display="none"; $("loginCard").style.display="block";
+}
+async function loadEmployees(){
+  setMsg("dashMsg","Ładowanie...");
+  try{
+    const r = await fetch(api + "/employer/employees",{ headers:{Authorization:"Bearer "+token}});
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.error || "Błąd");
+    const tbody = $("tbody"); tbody.innerHTML="";
+    for(const emp of data){
+      const tr = document.createElement("tr");
+      const statusClass = emp.status==="ACTIVE" ? "active" : (emp.status==="PENDING" ? "pending" : "bad");
+      tr.innerHTML = `
+        <td>${emp.first_name} ${emp.last_name}</td>
+        <td><span class="pill">${emp.multipass_number}</span></td>
+        <td><span class="pill ${statusClass}">${emp.status}</span></td>
+        <td>${emp.medical_valid_until || "-"}</td>
+        <td>${emp.bhp_valid_until || "-"}</td>
+        <td>${emp.site_training ? "TAK":"NIE"}</td>
+        <td>${emp.status==="PENDING" ? `<button class="good" onclick="approve('${emp.multipass_number}')">Zatwierdź</button>` : ""}</td>
+      `;
+      tbody.appendChild(tr);
+    }
+    setMsg("dashMsg","OK");
+  }catch(e){ setMsg("dashMsg", e.message); }
+}
+async function approve(multipass){
+  await fetch(api + "/employer/employees/" + multipass + "/approve",{method:"POST", headers:{Authorization:"Bearer "+token}});
+  loadEmployees();
+}
+async function toggleSubscription(){
+  // demo: just ask user
+  const active = confirm("OK = abonament aktywny. Anuluj = abonament nieaktywny.");
+  await fetch(api + "/employer/subscription",{method:"POST", headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"}, body: JSON.stringify({active})});
+  alert("Zapisano. Teraz sprawdź dostęp pracownika w aplikacji.");
+}
+init();
+</script>
+</body>
+</html>
